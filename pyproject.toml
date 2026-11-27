@@ -1,0 +1,31 @@
+[project]
+name = "ffdamage"
+version = "0.1.0"
+description = "Footprint-free, post-event building damage detection (DINOv3 ConvNeXt-L + LoRA, CenterNet points)"
+requires-python = ">=3.10"
+license = "AGPL-3.0-only"
+readme = "README.md"
+dependencies = ["numpy", "scipy", "rasterio", "pyproj", "shapely", "pillow"]
+
+[project.optional-dependencies]
+train = ["torch>=2.3", "transformers>=4.56", "pandas", "scipy"]
+export = ["torch>=2.3", "transformers>=4.56", "onnx", "onnxruntime"]
+serve = ["onnxruntime"]
+dev = ["pytest", "onnx", "onnxruntime", "pandas", "pyarrow"]
+
+[project.scripts]
+ffdamage-predict = "ffdamage.serve:main"
+ffdamage-export = "ffdamage.export:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = ["real: needs real weights / data on Kuma (run inside a Slurm job, never on the login node)"]
+addopts = "-m 'not real'"

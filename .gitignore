@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.onnx
+*.pt
+jobs/logs/
+.pytest_cache/
