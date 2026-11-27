@@ -602,7 +602,7 @@
     },
     "source-code": {
       "href": "https://github.com/hotosm/fAIr-models/tree/develop/models/ffdamage_xbd",
-      "title": "TODO(HOT): adapter location after merge; model code lives in the ffdamage package, git URL and tag pending (not public yet)",
+      "title": "fAIr adapter; model code in the ffdamage package (https://github.com/MikyLanfra/ffdamage, tag v0.1.0)",
       "type": "text/html",
       "roles": [
         "code"
@@ -612,7 +612,7 @@
     "mlm:training": {
       "href": "ghcr.io/hotosm/fair-models/ffdamage_xbd:latest",
       "type": "application/vnd.oci.image.index.v1+json",
-      "title": "TODO(HOT): Training Docker Image (reference pending CI build)",
+      "title": "Training Docker Image",
       "roles": [
         "mlm:training-runtime"
       ],
@@ -622,7 +622,7 @@
     "mlm:inference": {
       "href": "ghcr.io/hotosm/fair-models/ffdamage_xbd:latest-inference",
       "type": "application/vnd.oci.image.index.v1+json",
-      "title": "TODO(HOT): Inference Docker Image (reference pending CI build)",
+      "title": "Inference Docker Image",
       "roles": [
         "mlm:inference-runtime"
       ],
@@ -634,7 +634,7 @@
       "roles": [
         "metadata"
       ],
-      "title": "Model README (TODO(HOT): location after merge)"
+      "title": "Model README"
     }
   },
   "links": [
