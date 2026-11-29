@@ -49,7 +49,7 @@
     "created": "2026-11-12T00:00:00Z",
     "updated": "2026-11-12T00:00:00Z",
     "title": "Building Damage Points (xBD)",
-    "description": "Footprint-free building damage detection from a single post-event satellite RGB image (about 0.5 m ground sampling distance). A DINOv3 ConvNeXt-L encoder with LoRA adapters feeds a CenterNet-style point head: it predicts one point per building together with a detection score and the probability that the building is damaged (binary damage: undamaged or damaged). No building footprints and no pre-event image are needed. Trained on the xBD disaster events. Intended for direct inference on post-event imagery or for fine-tuning on small labelled sets: pyramid projections and heads on CPU, or LoRA adapters on the encoder (lora_rank) on a GPU. Fine-tuning labels are building polygons; a `damaged` property (true/false or 1/0) on each polygon trains the damage head, and polygons without it train detection only. Inputs are georeferenced GeoTIFF chips or raw, non-georeferenced images such as drone frames: an images.json file next to the images gives each image's native ground sampling distance (gsd_m) and, optionally, a train/val split and the lon/lat of its four corners. Raw-image labels are polygons in pixel coordinates with an 'image' property; raw-image predictions carry 'image', 'px' and 'py', and their geometry is lon/lat when corners are given and null otherwise.",
+    "description": "Footprint-free building damage detection from a single post-event satellite RGB image (about 0.5 m ground sampling distance). A DINOv3 ConvNeXt-L encoder with LoRA adapters feeds a CenterNet-style point head: it predicts one point per building together with a detection score and the probability that the building is damaged (binary damage: undamaged or damaged). No building footprints and no pre-event image are needed. Trained on the xBD disaster events. Intended for direct inference on post-event imagery or for fine-tuning on small labelled sets: pyramid projections and heads on CPU, or LoRA adapters on the encoder (lora_rank) on a GPU. Fine-tuning labels are building polygons or points (a point trains as a 10 m square), each in class undamaged or damaged: name the class in a `class` property or map the dataset's classes with class_map. OSM building tags carry no damage, so no class declares fair:osm_tags. Inputs are georeferenced GeoTIFF chips or raw, non-georeferenced images such as drone frames: an images.json file next to the images gives each image's native ground sampling distance (gsd_m) and, optionally, a train/val split and the lon/lat of its four corners. Raw-image labels are polygons in pixel coordinates with an 'image' property; raw-image predictions carry 'image', 'px' and 'py', and their geometry is lon/lat when corners are given and null otherwise.",
     "mlm:name": "ffdamage-xbd",
     "mlm:architecture": "DINOv3 ConvNeXt-L + LoRA (rank 16) + CenterNet point head (stride 8) + damage head",
     "mlm:tasks": [
@@ -74,7 +74,7 @@
       "point",
       "object-detection"
     ],
-    "license": "CC-BY-NC-SA-4.0",
+    "license": "other",
     "version": "1",
     "deprecated": false,
     "providers": [
@@ -312,7 +312,7 @@
         "result": {
           "shape": [
             -1,
-            4
+            3
           ],
           "dim_order": [
             "batch",
@@ -322,8 +322,7 @@
         },
         "variables": [
           "class",
-          "label",
-          "score",
+          "confidence",
           "p_damaged"
         ],
         "classification:classes": [
@@ -374,23 +373,12 @@
         ],
         "data_type": "uint8"
       },
-      "label": {
+      "confidence": {
         "dimensions": [
           "features"
         ],
         "type": "data",
-        "description": "Class name of the predicted class.",
-        "values": [
-          "undamaged",
-          "damaged"
-        ]
-      },
-      "score": {
-        "dimensions": [
-          "features"
-        ],
-        "type": "data",
-        "description": "Detection score (building-centre probability).",
+        "description": "Detection confidence: probability that the point is a building centre (points below confidence_threshold are dropped).",
         "extent": [
           0,
           1
@@ -555,7 +543,11 @@
         "country": "Nepal",
         "country_code": "NP"
       }
-    }
+    },
+    "fair:label_geometry_types": [
+      "point",
+      "polygon"
+    ]
   },
   "assets": {
     "checkpoint": {
@@ -655,6 +647,12 @@
       "href": "https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode",
       "type": "text/html",
       "title": "Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International"
+    },
+    {
+      "rel": "license",
+      "href": "https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md",
+      "type": "text/html",
+      "title": "DINOv3 License"
     }
   ]
 }

@@ -24,6 +24,9 @@ FRAME_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
 FRAMES_FILE = "images.json"
 CLASS_UNDAMAGED, CLASS_DAMAGED = 1, 2
 CLASS_LABELS = {CLASS_UNDAMAGED: "undamaged", CLASS_DAMAGED: "damaged"}
+LABEL_PROPERTY = "label"  # class value fAIr writes on every training label (fair.stac.label_classes)
+DAMAGED_PROPERTY = "damaged"  # what ffdamage reads: true / false / null
+POINT_LABEL_M = 10.0  # side of the square a point label trains as
 DEFAULT_GSD_M = 0.5
 DEFAULT_MEAN = (0.485, 0.456, 0.406)
 DEFAULT_INFERENCE_PARAMS: dict[str, Any] = {
@@ -74,8 +77,7 @@ def predict(session: Any, input_images: dict[str, str], params: dict[str, Any]) 
         value = CLASS_DAMAGED if props["damaged"] else CLASS_UNDAMAGED
         feature["properties"] = {
             "class": value,
-            "label": CLASS_LABELS[value],
-            "score": props["score"],
+            "confidence": props["score"],
             "p_damaged": props["p_damaged"],
             **{k: props[k] for k in ("image", "px", "py") if k in props},
         }
@@ -143,6 +145,53 @@ def _resolve_labels_geojson(labels_href: str) -> Path:
     return files[0]
 
 
+def _training_labels(labels_path: Path, frames: dict[str, Any] | None) -> Path:
+    """fAIr labels -> the GeoJSON ffdamage reads. `damaged` from fAIr's class value in `label` (2 = damaged,
+    1 = undamaged), else an existing `damaged` property, else unknown (detection only). Point labels become squares of
+    POINT_LABEL_M metres: in degrees for geographic CRS, in metres for projected ones, and in pixels
+    (POINT_LABEL_M / gsd_m) for raw frames."""
+    import json
+    import math
+
+    data = json.loads(labels_path.read_text())
+    crs_name = ((data.get("crs") or {}).get("properties") or {}).get("name", "EPSG:4326")
+    geographic = True
+    if frames is None and crs_name != "EPSG:4326":
+        from pyproj import CRS
+
+        geographic = CRS.from_user_input(crs_name).is_geographic
+
+    def square(x: float, y: float, half_x: float, half_y: float) -> list[list[float]]:
+        return [[x - half_x, y - half_y], [x + half_x, y - half_y], [x + half_x, y + half_y], [x - half_x, y + half_y],
+                [x - half_x, y - half_y]]
+
+    def halves(props: dict[str, Any], y: float) -> tuple[float, float]:
+        half = POINT_LABEL_M / 2
+        if frames is not None:
+            px = half / float(frames.get(str(props.get("image")), {}).get("gsd_m", 0) or float("nan"))
+            if not math.isfinite(px):
+                raise ValueError(f"point label on image {props.get('image')!r} without gsd_m in {FRAMES_FILE}")
+            return px, px
+        if not geographic:
+            return half, half
+        return half / (111_320.0 * math.cos(math.radians(y))), half / 110_574.0
+
+    features = []
+    for feature in data.get("features", []):
+        props = dict(feature.get("properties") or {})
+        if props.get(LABEL_PROPERTY) in (CLASS_UNDAMAGED, CLASS_DAMAGED):
+            props[DAMAGED_PROPERTY] = props[LABEL_PROPERTY] == CLASS_DAMAGED
+        geometry = feature.get("geometry") or {}
+        if geometry.get("type") in ("Point", "MultiPoint"):
+            points = [geometry["coordinates"]] if geometry["type"] == "Point" else geometry["coordinates"]
+            hx, hy = halves(props, float(points[0][1]) if points else 0.0)
+            geometry = {"type": "MultiPolygon", "coordinates": [[square(float(x), float(y), hx, hy)] for x, y, *_ in points]}
+        features.append({**feature, "properties": props, "geometry": geometry})
+    out = Path(tempfile.mkdtemp(prefix="ffdamage-labels-")) / "labels.geojson"
+    out.write_text(json.dumps({**data, "features": features}))
+    return out
+
+
 def _resolve_inputs(href: str) -> tuple[Path, dict[str, Any] | None]:
     """(local image directory, frames metadata or None). With `images.json` next to the images the inputs are raw
     frames (any of FRAME_SUFFIXES); otherwise georeferenced GeoTIFF chips."""
@@ -174,7 +223,7 @@ def _dataset(
 ) -> Any:
     from ffdamage.data import ChipDataset, FrameDataset
 
-    labels = _resolve_labels_geojson(labels_href)
+    labels = _training_labels(_resolve_labels_geojson(labels_href), frames)
     if frames is None:
         return ChipDataset([chips_dir / n for n in names], labels, gsd_m=gsd_m, augment=augment)
     return FrameDataset(

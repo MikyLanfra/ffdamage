@@ -13,6 +13,7 @@ CHIP_SIZE = 256
 BUILDING_PX = 40
 BUILDING_ORIGINS_PX = ((30, 30), (110, 140), (190, 60))
 BASE_LON, BASE_LAT, STEP = 85.5, 27.6, 0.001
+CLASSES = ("undamaged", "damaged")  # class values 1, 2
 _GEOMETRY = {
     "type": "Polygon",
     "coordinates": [
@@ -63,7 +64,8 @@ def create_toy_data(root: Path) -> dict[str, Path]:
     features = [
         {
             "type": "Feature",
-            "properties": {"building": "yes", "damaged": (i + k) % 2},
+            # raw class name + the class value fAIr writes in `label` before training (fair.stac.label_classes)
+            "properties": {"class": CLASSES[(i + k) % 2], "label": (i + k) % 2 + 1},
             "geometry": building_polygon(BASE_LON + i * STEP, BASE_LAT, px, py),
         }
         for i in range(CHIP_COUNT)
@@ -93,10 +95,11 @@ def _build_dataset_stac_item(chips_dir: Path, labels_dir: Path) -> dict[str, Any
             "datetime": "2026-05-18T00:00:00Z",
             "description": "Toy post-event building damage dataset",
             "label:type": "vector",
-            "label:tasks": ["detection"],
-            "label:classes": [{"name": "building", "classes": ["yes"]}],
-            "label:description": "Building footprints with a damaged flag",
-            "keywords": ["building"],
+            "label:tasks": ["object-detection"],
+            "label:properties": ["class"],
+            "label:classes": [{"name": "class", "classes": ["damaged", "undamaged"]}],
+            "label:description": "Building footprints with their damage class",
+            "keywords": ["building", "object-detection", "polygon"],
             "fair:user_id": "test",
             "version": "1",
             "deprecated": False,
