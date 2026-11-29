@@ -26,12 +26,7 @@ prediction.
 ### Raw images (drone frames)
 
 Inputs do not have to be GeoTIFFs. A directory of raw JPEG/PNG/TIFF images is read as raw frames when it contains an
-`images.json` file:
-
-```json
-{"DJI_0002.JPG": {"gsd_m": 0.0186, "split": "train",
-                  "corners": [[85.2910, 27.6695], [85.2925, 27.6690], [85.2922, 27.6698], [85.2907, 27.6703]]}}
-```
+`images.json` file: a JSON object keyed by image file name, whose value for each image holds the fields below.
 
 - `gsd_m` (required, or the `input_gsd_m` parameter as fallback): native metres per pixel of the image, e.g. flight
   height above ground divided by the focal length in pixels.
