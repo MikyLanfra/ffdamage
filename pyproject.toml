@@ -1,6 +1,6 @@
 [project]
 name = "ffdamage"
-version = "0.1.0"
+version = "0.1.1"
 description = "Footprint-free, post-event building damage detection (DINOv3 ConvNeXt-L + LoRA, CenterNet points)"
 requires-python = ">=3.10"
 license = "AGPL-3.0-only"

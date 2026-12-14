@@ -30,8 +30,38 @@ def radius_nms(pts: np.ndarray, scores: np.ndarray, radius: float) -> np.ndarray
     return order[np.asarray(keep, dtype=np.int64)]
 
 
+def _bilinear(h: np.ndarray, y: np.ndarray, x: np.ndarray) -> np.ndarray:
+    y0 = np.clip(np.floor(y).astype(np.int64), 0, h.shape[0] - 1)
+    x0 = np.clip(np.floor(x).astype(np.int64), 0, h.shape[1] - 1)
+    y1, x1 = np.minimum(y0 + 1, h.shape[0] - 1), np.minimum(x0 + 1, h.shape[1] - 1)
+    fy, fx = y - y0, x - x0
+    return (h[y0, x0] * (1 - fy) * (1 - fx) + h[y0, x1] * (1 - fy) * fx
+            + h[y1, x0] * fy * (1 - fx) + h[y1, x1] * fy * fx)
+
+
+def saddle_ratio(heat: np.ndarray, a, b, n_per_cell: int = 2) -> float:
+    """Lowest heat along the segment between peak cells a = (y, x) and b, divided by the lower of the two peaks."""
+    L = max(2, int(np.ceil(np.hypot(a[0] - b[0], a[1] - b[1]) * n_per_cell)) + 1)
+    v = _bilinear(heat, np.linspace(a[0], b[0], L), np.linspace(a[1], b[1], L))
+    return float(v.min() / max(min(v[0], v[-1]), 1e-6))
+
+
+def saddle_suppress(heat: np.ndarray, cy, cx, scores, threshold: float, radius_cells: float) -> np.ndarray:
+    """Indices kept (descending score): a peak is dropped if a kept, higher-scored peak lies strictly closer than
+    radius_cells and the heat map never dips below threshold x the lower peak between them (one roof, two peaks)."""
+    order = np.argsort(-np.asarray(scores), kind="stable")
+    cell = np.c_[cy, cx].astype(np.float64)
+    d = np.sqrt(((cell[:, None] - cell[None]) ** 2).sum(-1))
+    kept: list[int] = []
+    for i in order:
+        if not any(d[i, j] < radius_cells and saddle_ratio(heat, cell[i], cell[j]) >= threshold for j in kept):
+            kept.append(int(i))
+    return np.asarray(kept, dtype=np.int64)
+
+
 def decode_points(heat_prob, offset, damage_prob, stride=8, peak_kernel=3, topk=600, score_threshold=0.0,
-                  nms_px=0.0, size_hw=None) -> dict:
+                  nms_px=0.0, size_hw=None, saddle_threshold=0.0, saddle_radius_cells=8.0) -> dict:
+    """saddle_threshold > 0 turns on the saddle test (drone imagery: 0.5 with radius 8 cells); 0 = off."""
     heat = np.asarray(heat_prob)
     heat = heat.reshape(heat.shape[-2:]).astype(np.float32)
     dmg = np.asarray(damage_prob)
@@ -53,5 +83,11 @@ def decode_points(heat_prob, offset, damage_prob, stride=8, peak_kernel=3, topk=
     if nms_px > 0:
         keep = radius_nms(np.stack([r["px"], r["py"]], 1), r["score"], nms_px)
         r = {n: v[keep] for n, v in r.items()}
+        cy, cx = cy[keep], cx[keep]
     m = r["score"] >= score_threshold
-    return {n: v[m] for n, v in r.items()}
+    r, cy, cx = {n: v[m] for n, v in r.items()}, cy[m], cx[m]
+    if saddle_threshold > 0 and len(r["score"]) > 1:
+        # after the score filter: a peak below it could only suppress lower peaks, which are dropped anyway
+        keep = saddle_suppress(heat, cy, cx, r["score"], saddle_threshold, saddle_radius_cells)
+        r = {n: v[keep] for n, v in r.items()}
+    return r

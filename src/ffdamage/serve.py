@@ -69,6 +69,8 @@ def predict_array(sess, img, meta, params):
                 np.asarray(heat)[0], np.asarray(off)[0], np.asarray(dmg)[0], stride=stride,
                 peak_kernel=params.get("peak_kernel", 3), topk=params.get("topk", 600),
                 score_threshold=s_thr, nms_px=params.get("nms_px", 0.0), size_hw=(win, win),
+                saddle_threshold=params.get("saddle_threshold", 0.0),
+                saddle_radius_cells=params.get("saddle_radius_cells", 8.0),
             )
             gx, gy = np.asarray(d["px"], float) + x0, np.asarray(d["py"], float) + y0
             keep = (gx >= xlo) & (gx < xhi) & (gy >= ylo) & (gy < yhi) & (gx < W) & (gy < H)
@@ -140,13 +142,16 @@ def main(argv=None):
     ap.add_argument("--damage-threshold", type=float)
     ap.add_argument("--window", type=int)
     ap.add_argument("--overlap", type=int)
+    ap.add_argument("--saddle-threshold", type=float, help="0 = off; 0.5 for drone imagery")
+    ap.add_argument("--saddle-radius-cells", type=float)
     ap.add_argument("inputs", nargs="+")
     a = ap.parse_args(argv)
     with open(a.meta) as f:
         meta = json.load(f)
     params = {k: v for k, v in dict(
         score_threshold=a.score_threshold, damage_threshold=a.damage_threshold,
-        window=a.window, overlap=a.overlap).items() if v is not None}
+        window=a.window, overlap=a.overlap, saddle_threshold=a.saddle_threshold,
+        saddle_radius_cells=a.saddle_radius_cells).items() if v is not None}
     fc = predict_geotiffs(a.model, a.inputs, meta, params)
     with open(a.out, "w") as f:
         json.dump(fc, f)

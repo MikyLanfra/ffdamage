@@ -176,3 +176,57 @@ def test_end_to_end_predict_geotiffs_real_onnx(tiny, tmp_path):
         lon, lat = f["geometry"]["coordinates"]
         assert 80 < lon < 90 and 25 < lat < 32
         assert 0 <= f["properties"]["p_damaged"] <= 1
+
+
+def _two_peaks(profile):
+    """Two peaks 6 cells apart on row 12 (cells 10 and 16) joined by the given heat profile, zeros elsewhere."""
+    h = np.zeros((24, 32), np.float32)
+    h[12, 10:17] = profile
+    return h, np.zeros((2, 24, 32), np.float32), np.zeros((24, 32), np.float32)
+
+
+ONE_ROOF = [0.9, 0.8, 0.7, 0.6, 0.7, 0.75, 0.8]  # lowest point .6 = .75 x the lower peak
+TWO_ROOFS = [0.9, 0.5, 0.3, 0.2, 0.3, 0.5, 0.8]  # lowest point .2 = .25 x the lower peak
+
+
+def test_saddle_off_by_default_and_merges_one_roof():
+    h, o, d = _two_peaks(ONE_ROOF)
+    assert len(decode_points(h, o, d, score_threshold=0.5)["score"]) == 2
+    out = decode_points(h, o, d, score_threshold=0.5, saddle_threshold=0.5, saddle_radius_cells=8)
+    assert out["score"].tolist() == pytest.approx([0.9])
+
+
+def test_saddle_keeps_separate_roofs_and_respects_radius():
+    h, o, d = _two_peaks(TWO_ROOFS)
+    assert len(decode_points(h, o, d, score_threshold=0.5, saddle_threshold=0.5)["score"]) == 2
+    h, o, d = _two_peaks(ONE_ROOF)  # neighbour exactly 6 cells away: outside a radius of 6
+    assert len(decode_points(h, o, d, score_threshold=0.5, saddle_threshold=0.5, saddle_radius_cells=6)["score"]) == 2
+
+
+def test_saddle_matches_reference():
+    """Same kept set as the thesis decoder (scripts/xbd/79 'prom': scipy bilinear sampling + KD-tree neighbours)."""
+    pytest.importorskip("scipy")
+    from scipy.ndimage import gaussian_filter, map_coordinates
+    from scipy.spatial import cKDTree
+
+    rng = np.random.default_rng(0)
+    h = gaussian_filter(rng.random((48, 64)).astype(np.float32), 2.0)
+    h = (h - h.min()) / (h.max() - h.min())
+    o, d = np.zeros((2, 48, 64), np.float32), np.zeros((48, 64), np.float32)
+    for t, R in [(0.5, 8), (0.7, 16), (0.9, 8)]:
+        out = decode_points(h, o, d, topk=600, score_threshold=0.2, saddle_threshold=t, saddle_radius_cells=R)
+        t_h = torch.from_numpy(h)[None, None]
+        cy, cx = np.nonzero((F.max_pool2d(t_h, 3, 1, 1) == t_h)[0, 0].numpy() & (h >= 0.2))
+        sc, cell = h[cy, cx], np.c_[cy, cx].astype(float)
+        nb = cKDTree(cell).query_ball_point(cell, R - 1e-6)
+
+        def sad(a, b):
+            L = max(2, int(np.ceil(np.hypot(*(a - b)) * 2)) + 1)
+            v = map_coordinates(h, [np.linspace(a[0], b[0], L), np.linspace(a[1], b[1], L)], order=1)
+            return v.min() / max(min(v[0], v[-1]), 1e-6)
+
+        kept = np.zeros(len(sc), bool)
+        for i in np.argsort(-sc, kind="stable"):
+            kept[i] = not any(kept[j] and j != i and sad(cell[i], cell[j]) >= t for j in nb[i])
+        assert np.sort(out["score"]).tolist() == pytest.approx(np.sort(sc[kept]).tolist())
+        assert kept.sum() < len(sc)
