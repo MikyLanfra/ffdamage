@@ -230,3 +230,17 @@ def test_saddle_matches_reference():
             kept[i] = not any(kept[j] and j != i and sad(cell[i], cell[j]) >= t for j in nb[i])
         assert np.sort(out["score"]).tolist() == pytest.approx(np.sort(sc[kept]).tolist())
         assert kept.sum() < len(sc)
+
+
+def test_damage_weight_reranks_and_thresholds_on_the_weighted_score():
+    rng = np.random.default_rng(0)
+    h, o, d = rng.random((24, 24), np.float32), np.zeros((2, 24, 24), np.float32), rng.random((1, 24, 24), np.float32)
+    raw = decode_points(h, o, d)
+    out = decode_points(h, o, d, damage_weight=0.5)
+    want = raw["score"] * (1 + 0.5 * raw["p_damaged"]) / 1.5
+    np.testing.assert_allclose(out["score"], np.sort(want)[::-1], rtol=1e-6)
+    assert 0 <= out["score"].min() and out["score"].max() <= 1
+    cut = decode_points(h, o, d, damage_weight=0.5, score_threshold=0.6)
+    np.testing.assert_allclose(cut["score"], np.sort(want[want >= 0.6])[::-1], rtol=1e-6)
+    off = decode_points(h, o, d, damage_weight=0.0)
+    assert all(np.array_equal(off[k], raw[k]) for k in raw)

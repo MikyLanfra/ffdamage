@@ -16,7 +16,7 @@ STRIDE = 8
 
 
 def fake_decode(heat, offset, damage, stride=8, peak_kernel=3, topk=600, score_threshold=0.0, nms_px=0.0, size_hw=None,
-                saddle_threshold=0.0, saddle_radius_cells=8.0):
+                saddle_threshold=0.0, saddle_radius_cells=8.0, damage_weight=0.0):
     h = heat[0]
     ys, xs = np.nonzero((h > 0) & (h >= score_threshold))
     return dict(

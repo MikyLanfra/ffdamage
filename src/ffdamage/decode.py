@@ -59,9 +59,16 @@ def saddle_suppress(heat: np.ndarray, cy, cx, scores, threshold: float, radius_c
     return np.asarray(kept, dtype=np.int64)
 
 
+def damage_weighted_score(score, p_damaged, weight: float):
+    """Damage-weighted ranking: s (1 + w p) / (1 + w). Same order as s (1 + w p); the division keeps it in [0, 1]."""
+    return score * (1 + weight * p_damaged) / (1 + weight) if weight else score
+
+
 def decode_points(heat_prob, offset, damage_prob, stride=8, peak_kernel=3, topk=600, score_threshold=0.0,
-                  nms_px=0.0, size_hw=None, saddle_threshold=0.0, saddle_radius_cells=8.0) -> dict:
-    """saddle_threshold > 0 turns on the saddle test (drone imagery: 0.5 with radius 8 cells); 0 = off."""
+                  nms_px=0.0, size_hw=None, saddle_threshold=0.0, saddle_radius_cells=8.0,
+                  damage_weight=0.0) -> dict:
+    """saddle_threshold > 0 turns on the saddle test (drone imagery: 0.5 with radius 8 cells); 0 = off.
+    damage_weight > 0 returns `damage_weighted_score` as the score, and score_threshold applies to it."""
     heat = np.asarray(heat_prob)
     heat = heat.reshape(heat.shape[-2:]).astype(np.float32)
     dmg = np.asarray(damage_prob)
@@ -84,10 +91,16 @@ def decode_points(heat_prob, offset, damage_prob, stride=8, peak_kernel=3, topk=
         keep = radius_nms(np.stack([r["px"], r["py"]], 1), r["score"], nms_px)
         r = {n: v[keep] for n, v in r.items()}
         cy, cx = cy[keep], cx[keep]
+    # the weighted score is at most the raw one, so this filter never drops a peak the final one would keep
     m = r["score"] >= score_threshold
     r, cy, cx = {n: v[m] for n, v in r.items()}, cy[m], cx[m]
     if saddle_threshold > 0 and len(r["score"]) > 1:
-        # after the score filter: a peak below it could only suppress lower peaks, which are dropped anyway
+        # on the raw score, after the filter: a peak below it could only suppress lower peaks, dropped anyway
         keep = saddle_suppress(heat, cy, cx, r["score"], saddle_threshold, saddle_radius_cells)
         r = {n: v[keep] for n, v in r.items()}
+    if damage_weight > 0:
+        r["score"] = damage_weighted_score(r["score"], r["p_damaged"], damage_weight)
+        order = np.argsort(-r["score"], kind="stable")
+        order = order[r["score"][order] >= score_threshold]
+        r = {n: v[order] for n, v in r.items()}
     return r
